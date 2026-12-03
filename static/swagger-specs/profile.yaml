@@ -43,6 +43,9 @@ tags:
   description: Computed attributes enable a field value to be automatically computed based on other values, calculations, and expressions. Computed attributes functionality is in **beta** and is **not** available to all users. Functionality is subject to change. For more information on using this set of endpoints, please read the [computed attributes endpoint guide](https://experienceleague.adobe.com/docs/experience-platform/profile/computed-attributes/api.html?lang=en#computed-attributes).
 - name: Entities
   description: An entity is an Experience Data Model (XDM) object whose attributes and related time-series events have been merged from various sources to form an individual profile. For more information on using this set of endpoints, please read the [entities endpoint guide](https://experienceleague.adobe.com/docs/experience-platform/profile/api/entities.html).
+- name: B2B lookup
+  description: |-
+    Retrieve Account and Opportunity entities in the B2B and B2P editions of Real-Time CDP. For more information on using these endpoints, please read the [B2B navigation lookup endpoint guide](PLACEHOLDER).
 - name: Merge policies
   description: Merge policies are the rules that Platform uses to determine how data will be prioritized and what data will be combined to create an individual customer profile. For more information on using this set of endpoints, please read the [merge policies endpoint guide](https://experienceleague.adobe.com/docs/experience-platform/profile/merge-policies/merge-policies.html).
 - name: Profile preview
@@ -811,7 +814,10 @@ paths:
       tags:
       - Entities
       summary: Retrieve an entity
-      description: You can only use this endpoint if you are subscribed to Real-Time CDP Ultimate edition. For more information on this update, read the [entities API guide](https://experienceleague.adobe.com/en/docs/experience-platform/profile/api/entities).
+      description: |-
+        You can only use this endpoint if you are subscribed to Real-Time CDP Ultimate edition. For more information on this update, read the [entities API guide](https://experienceleague.adobe.com/en/docs/experience-platform/profile/api/entities).
+
+        **Deprecated for B2B Account and Opportunity lookups only:** For `_xdm.context.account` and `_xdm.context.opportunity`, use [Retrieve a B2B entity](#operation/retrieveB2BEntity).
       operationId: retrieveEntity
       parameters:
       - $ref: '#/components/parameters/authorization'
@@ -1069,7 +1075,10 @@ paths:
       tags:
       - Entities
       summary: Retrieve multiple entities
-      description: You can only use this endpoint if you are subscribed to Real-Time CDP Ultimate edition. For more information on this update, read the [entities API guide](https://experienceleague.adobe.com/en/docs/experience-platform/profile/api/entities).
+      description: |-
+        You can only use this endpoint if you are subscribed to Real-Time CDP Ultimate edition. For more information on this update, read the [entities API guide](https://experienceleague.adobe.com/en/docs/experience-platform/profile/api/entities).
+
+        **Deprecated for B2B Account and Opportunity lookups only:** For `_xdm.context.account` and `_xdm.context.opportunity`, use [Retrieve multiple B2B entities](#operation/retrieveMultipleB2BEntities).
       operationId: retrieveMultipleEntities
       parameters:
       - $ref: '#/components/parameters/authorization'
@@ -1899,8 +1908,496 @@ paths:
           x-summary: "Service unavailable"
           description: Service Unavailable
           content: {}
+  /ups/b2bnavigation/lookup/entities:
+    get:
+      tags:
+      - B2B lookup
+      summary: Retrieve a B2B entity
+      description: |-
+        Retrieve a single Account or Opportunity entity by `entityId` and `entityIdNS`.
+
+        Account example: `GET /data/core/ups/b2bnavigation/lookup/entities?schema.name=_xdm.context.account&entityId=a5d83b78-7a45-43e2-9a09-664e8ecf603c&entityIdNS=b2b_account`
+
+        Opportunity example: `GET /data/core/ups/b2bnavigation/lookup/entities?schema.name=_xdm.context.opportunity&entityId=901f8b1d-b64b-49bb-adc1-33c7da53fae6&entityIdNS=b2b_opportunity`
+      operationId: retrieveB2BEntity
+      parameters:
+      - $ref: '#/components/parameters/authorization'
+      - $ref: '#/components/parameters/x-api-key'
+      - $ref: '#/components/parameters/x-gw-ims-org-id'
+      - $ref: '#/components/parameters/x-sandbox-name'
+      - $ref: '#/components/parameters/b2b-sandbox-id'
+      - name: schema.name
+        in: query
+        description: The XDM schema class for the entity.
+        required: true
+        schema:
+          type: string
+          enum:
+          - _xdm.context.account
+          - _xdm.context.opportunity
+        example: _xdm.context.account
+      - name: entityId
+        in: query
+        description: The identity or entity ID to look up. If the value is not an XID, also provide `entityIdNS`.
+        required: true
+        schema:
+          type: string
+        example: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+      - name: entityIdNS
+        in: query
+        description: The identity namespace code for `entityId`. Required when `entityId` is not an XID, for example `b2b_account` or `b2b_opportunity`.
+        schema:
+          type: string
+        example: b2b_account
+      - name: fields
+        in: query
+        description: Comma-separated schema field paths to return, with no spaces between values. By default, all fields are returned.
+        schema:
+          type: string
+        example: accountName,identityMap
+      responses:
+        "200":
+          x-summary: "Success"
+          description: The entity was successfully returned. The examples show response excerpts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupResponse'
+              examples:
+                Account:
+                  $ref: '#/components/examples/B2BAccountLookup'
+                Opportunity:
+                  $ref: '#/components/examples/B2BOpportunityLookup'
+        "400":
+          description: Missing `schema.name` or `entityId`, or blank `entityId` or `entityIdNS` (`B2B_NAVIGATION_002`); unsupported `schema.name` (`B2B_NAVIGATION_010`); or invalid XID (`B2B_NAVIGATION_008`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupError'
+              example:
+                error-message: "Required request parameter 'entityId' for method parameter type String is not present"
+                error-code: B2B_NAVIGATION_002
+        "401":
+          $ref: '#/components/responses/B2BLookupAuthenticationError'
+        "403":
+          $ref: '#/components/responses/B2BLookupPermissionError'
+        "404":
+          description: No entity found, metadata lookup failed, or Snowflake returned a 4xx that the service maps to 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupError'
+              example:
+                error-message: The requested resource could not be found.
+                error-code: B2B_NAVIGATION_005
+        "500":
+          $ref: '#/components/responses/B2BLookupInternalError'
+        "503":
+          $ref: '#/components/responses/B2BLookupServiceUnavailable'
+        "504":
+          $ref: '#/components/responses/B2BLookupGatewayTimeout'
+    post:
+      tags:
+      - B2B lookup
+      summary: Retrieve multiple B2B entities
+      description: |-
+        Retrieve multiple Account or Opportunity identities in one request.
+
+        A `207` response contains at least one per-item error with status `404` and error code `B2B_NAVIGATION_005`. Correlate each result with the input using `requestedIdentity.entityId` and, when provided, `requestedIdentity.entityIdNS.code`.
+      operationId: retrieveMultipleB2BEntities
+      parameters:
+      - $ref: '#/components/parameters/authorization'
+      - $ref: '#/components/parameters/x-api-key'
+      - $ref: '#/components/parameters/x-gw-ims-org-id'
+      - $ref: '#/components/parameters/x-sandbox-name'
+      - $ref: '#/components/parameters/b2b-sandbox-id'
+      - $ref: '#/components/parameters/content-type'
+      requestBody:
+        description: The XDM schema class and identities to retrieve, with optional fields to include in the response.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/B2BLookupRequest'
+            examples:
+              Account:
+                value:
+                  schema:
+                    name: _xdm.context.account
+                  fields:
+                  - accountName
+                  - identityMap
+                  identities:
+                  - entityId: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+                    entityIdNS:
+                      code: b2b_account
+                  - entityId: "2334263"
+                    entityIdNS:
+                      code: b2b_account
+              Opportunity:
+                value:
+                  schema:
+                    name: _xdm.context.opportunity
+                  identities:
+                  - entityId: d8325d7e-fd34-47e6-9013-149e1c2c1d0e
+                    entityIdNS:
+                      code: b2b_opportunity
+      responses:
+        "200":
+          x-summary: "Success"
+          description: The entities were successfully returned. Each batch result includes `requestedIdentity` to correlate it with the input. The examples show response excerpts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupResponse'
+              examples:
+                Account:
+                  $ref: '#/components/examples/B2BAccountBatchLookup'
+                Opportunity:
+                  $ref: '#/components/examples/B2BOpportunityBatchLookup'
+        "207":
+          x-summary: "Partial failure"
+          description: The response contains at least one per-item error with status `404` and error code `B2B_NAVIGATION_005`. Use `requestedIdentity` to correlate each result with the input. The example shows a response excerpt containing one successful Opportunity lookup and one per-identity 404 failure.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  anyOf:
+                  - $ref: '#/components/schemas/B2BLookupEntity'
+                  - $ref: '#/components/schemas/B2BLookupIdentityError'
+              examples:
+                Partial failure:
+                  value:
+                    GpL0zUJvkB-LHbZLSbutwTPH2lP65g:
+                      requestedIdentity:
+                        entityId: 901f8b1d-b64b-49bb-adc1-33c7da53fae6
+                        entityIdNS:
+                          code: b2b_opportunity
+                      entityId: GpL0zUJvkB-LHbZLSbutwTPH2lP65g
+                      mergePolicy:
+                        id: c4633f8d-fb59-427f-ba27-4aa512c608e2
+                      sources:
+                      - er_m_attr
+                      tags:
+                      - batchId-75c9aebc-8139-4397-a74b-9e8049b7a06e
+                      identityGraph:
+                      - GpL0zUJvkB-LHbZLSbutwTPH2lP65g
+                      entity:
+                        opportunityName: Darcie
+                        identityMap:
+                          b2b_opportunity:
+                          - id: 901f8b1d-b64b-49bb-adc1-33c7da53fae6
+                      lastModifiedAt: "2025-10-29T07:39:05Z"
+                    GpL0zUJvpdg7eHpFQ-KaCWZOjs9gPA:
+                      requestedIdentity:
+                        entityId: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+                        entityIdNS:
+                          code: b2b_opportunity
+                      type: https://ns.adobe.com/aep/errors/B2B_NAVIGATION_005
+                      title: The requested resource could not be found.
+                      status: 404
+                      statusCode: 404
+                      error-code: B2B_NAVIGATION_005
+        "400":
+          $ref: '#/components/responses/B2BLookupValidationError'
+        "401":
+          $ref: '#/components/responses/B2BLookupAuthenticationError'
+        "403":
+          $ref: '#/components/responses/B2BLookupPermissionError'
+        "404":
+          description: An empty batch result returns a problem body when no identities can be decoded or no rows are found. Metadata lookup failures or Snowflake 4xx responses can also return 404 with `B2B_NAVIGATION_005`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/B2BLookupProblem'
+                - $ref: '#/components/schemas/B2BLookupError'
+              example:
+                type: https://ns.adobe.com/aep/errors/B2B_NAVIGATION_005
+                title: The requested resource could not be found.
+                status: 404
+                statusCode: 404
+                error-code: B2B_NAVIGATION_005
+        "500":
+          $ref: '#/components/responses/B2BLookupInternalError'
+        "503":
+          $ref: '#/components/responses/B2BLookupServiceUnavailable'
+        "504":
+          $ref: '#/components/responses/B2BLookupGatewayTimeout'
 components:
+  examples:
+    B2BAccountLookup:
+      summary: Account response excerpt
+      value:
+        GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA:
+          entityId: GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA
+          mergePolicy:
+            id: 1a6b51d7-1996-457e-bdee-5fa4df01114c
+          sources:
+          - b2b-segments
+          - er_m_attr
+          tags:
+          - 9ef1c10b-42b4-4104-8905-a14f02dc2245
+          - batchId-3df7ca22-0196-4573-b354-f9833bf0464e
+          identityGraph:
+          - GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA
+          entity:
+            accountName: Marks-Armstrong
+            identityMap:
+              b2b_account:
+              - id: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+            segmentMembership:
+              AEPAccountSegments:
+                eafbb093-5b0c-4100-990c-93e05a818e88:
+                  lastQualificationTime: "2025-06-28T22:10:03.000Z"
+                  status: exited
+          lastModifiedAt: "2026-05-02T10:25:58Z"
+    B2BOpportunityLookup:
+      summary: Opportunity response excerpt
+      value:
+        GpL0zUJvkB-LHbZLSbutwTPH2lP65g:
+          entityId: GpL0zUJvkB-LHbZLSbutwTPH2lP65g
+          mergePolicy:
+            id: c4633f8d-fb59-427f-ba27-4aa512c608e2
+          sources:
+          - er_m_attr
+          tags:
+          - batchId-75c9aebc-8139-4397-a74b-9e8049b7a06e
+          identityGraph:
+          - GpL0zUJvkB-LHbZLSbutwTPH2lP65g
+          entity:
+            opportunityName: Darcie
+            identityMap:
+              b2b_opportunity:
+              - id: 901f8b1d-b64b-49bb-adc1-33c7da53fae6
+          lastModifiedAt: "2025-10-29T07:39:05Z"
+    B2BAccountBatchLookup:
+      summary: Account batch response excerpt
+      value:
+        GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA:
+          requestedIdentity:
+            entityId: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+            entityIdNS:
+              code: b2b_account
+          entityId: GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA
+          mergePolicy:
+            id: 1a6b51d7-1996-457e-bdee-5fa4df01114c
+          sources:
+          - b2b-segments
+          - er_m_attr
+          tags:
+          - 80dc2a5c-6bff-42f2-9544-1d8ead903718
+          - batchId-3df7ca22-0196-4573-b354-f9833bf0464e
+          identityGraph:
+          - GpP0zUJvpdg7eHpFQ-KaCWZOjs9gPA
+          entity:
+            accountName: Marks-Armstrong
+            identityMap:
+              b2b_account:
+              - id: a5d83b78-7a45-43e2-9a09-664e8ecf603c
+            segmentMembership:
+              AEPAccountSegments:
+                eafbb093-5b0c-4100-990c-93e05a818e88:
+                  lastQualificationTime: "2025-06-28T22:10:03.000Z"
+                  status: exited
+          lastModifiedAt: "2026-04-28T22:49:56Z"
+    B2BOpportunityBatchLookup:
+      summary: Opportunity batch response excerpt
+      value:
+        GpL0zUJv2DJdfv00R-aQExSeHCwdDg:
+          requestedIdentity:
+            entityId: d8325d7e-fd34-47e6-9013-149e1c2c1d0e
+            entityIdNS:
+              code: b2b_opportunity
+          entityId: GpL0zUJv2DJdfv00R-aQExSeHCwdDg
+          mergePolicy:
+            id: c4633f8d-fb59-427f-ba27-4aa512c608e2
+          sources:
+          - er_m_attr
+          tags:
+          - batchId-75c9aebc-8139-4397-a74b-9e8049b7a06e
+          identityGraph:
+          - GpL0zUJv2DJdfv00R-aQExSeHCwdDg
+          entity:
+            opportunityName: Beitris
+            identityMap:
+              b2b_opportunity:
+              - id: d8325d7e-fd34-47e6-9013-149e1c2c1d0e
+          lastModifiedAt: "2025-10-29T07:39:05Z"
+  responses:
+    B2BLookupValidationError:
+      description: Missing schema or identities, more than 100 identities, blank `entityId` or `entityIdNS.code`, or resolved identities that do not share a single non-null namespace (`B2B_NAVIGATION_002`). Unsupported `schema.name` returns `B2B_NAVIGATION_010`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
+          example:
+            error-message: "identities: must not be empty"
+            error-code: B2B_NAVIGATION_002
+    B2BLookupAuthenticationError:
+      description: The ABAC authorization call failed (`B2B_NAVIGATION_004`). Applies to user tokens only; service tokens skip ABAC.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
+    B2BLookupPermissionError:
+      description: The `VIEW_B2B_PROFILE` permission was not granted (`B2B_NAVIGATION_003`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
+    B2BLookupInternalError:
+      description: Internal service error. Returns `B2B_NAVIGATION_001` for a generic error or `B2B_NAVIGATION_006` when the tenant is not provisioned. Downstream 5xx responses handled by the service HTTP client are mapped to 500.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
+          example:
+            error-message: There was an issue processing this request.
+            error-code: B2B_NAVIGATION_001
+    B2BLookupServiceUnavailable:
+      description: Gateway-level service unavailable. The response body is not defined by this contract.
+    B2BLookupGatewayTimeout:
+      description: Gateway-level timeout. The response body is not defined by this contract.
   schemas:
+    B2BLookupRequest:
+      type: object
+      required:
+      - schema
+      - identities
+      properties:
+        schema:
+          type: object
+          required:
+          - name
+          properties:
+            name:
+              type: string
+              enum:
+              - _xdm.context.account
+              - _xdm.context.opportunity
+        fields:
+          type: array
+          description: Schema fields to return. By default, all fields are returned.
+          items:
+            type: string
+        identities:
+          type: array
+          description: Between 1 and 100 identities. Resolved identities must share a single non-null namespace.
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/B2BLookupIdentity'
+    B2BLookupIdentity:
+      type: object
+      required:
+      - entityId
+      properties:
+        entityId:
+          type: string
+          minLength: 1
+          description: The identity or entity ID. If the value is an XID, pass only `entityId`.
+        entityIdNS:
+          type: object
+          description: The identity namespace. Required when `entityId` is not an XID.
+          required:
+          - code
+          properties:
+            code:
+              type: string
+              minLength: 1
+              example: b2b_account
+    B2BLookupResponse:
+      type: object
+      additionalProperties:
+        $ref: '#/components/schemas/B2BLookupEntity'
+    B2BLookupEntity:
+      type: object
+      properties:
+        requestedIdentity:
+          $ref: '#/components/schemas/B2BLookupIdentity'
+        entityId:
+          type: string
+          description: The identifier of the XDM entity.
+        mergePolicy:
+          type: object
+          properties:
+            id:
+              type: string
+        sources:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        identityGraph:
+          type: array
+          items:
+            type: string
+        entity:
+          type: object
+          description: XDM entity data. Account and Opportunity identities are represented by `identityMap`.
+          properties:
+            identityMap:
+              type: object
+            segmentMembership:
+              type: object
+              description: Optional Account segment membership.
+              properties:
+                AEPAccountSegments:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    properties:
+                      lastQualificationTime:
+                        type: string
+                      status:
+                        type: string
+        lastModifiedAt:
+          type: string
+          description: Last modified timestamp. The new API does not return `identityGraphLastModifiedAt`.
+    B2BLookupIdentityError:
+      allOf:
+      - $ref: '#/components/schemas/B2BLookupProblem'
+      - type: object
+        properties:
+          requestedIdentity:
+            $ref: '#/components/schemas/B2BLookupIdentity'
+    B2BLookupProblem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        statusCode:
+          type: integer
+        error-code:
+          type: string
+          example: B2B_NAVIGATION_005
+    B2BLookupError:
+      type: object
+      description: Handled service errors generally use this format. Gateway and framework errors may use a different format.
+      properties:
+        error-message:
+          type: string
+        error-code:
+          type: string
+          description: |-
+            Lookup error codes and default messages:
+            - `B2B_NAVIGATION_001`: There was an issue processing this request.
+            - `B2B_NAVIGATION_002`: Request validation failed.
+            - `B2B_NAVIGATION_003`: User is not authorized to access this resource.
+            - `B2B_NAVIGATION_004`: Authentication failed.
+            - `B2B_NAVIGATION_005`: The requested resource could not be found.
+            - `B2B_NAVIGATION_006`: Provisioning resource details are missing or the tenant is not properly provisioned.
+            - `B2B_NAVIGATION_008`: Invalid Id.
+            - `B2B_NAVIGATION_010`: Unsupported schema type.
     listComputedAttributes:
       type: object
       properties:
@@ -2565,7 +3062,7 @@ components:
         dataSetId:
           type: string
           description: "The ID of the dataset for the batch you want to delete."
-          example:: "66a92c5910df2d1767de13f3"
+          example: "66a92c5910df2d1767de13f3"
         batchId:
           type: string
           description: "The ID of the batch you want to delete."
@@ -2883,6 +3380,13 @@ components:
           description: The timestamp of the report. If a `date` parameter was provided during the request, the report returned is for the date provided. If no `date` parameter is provided, the most recent report is returned.
           example: 2020-08-01T17:57:58.697
   parameters:
+    b2b-sandbox-id:
+      name: x-sandbox-id
+      in: header
+      description: The sandbox ID.
+      required: false
+      schema:
+        type: string
     authorization:
       name: Authorization
       in: header
