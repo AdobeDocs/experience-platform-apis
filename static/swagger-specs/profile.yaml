@@ -1926,7 +1926,6 @@ paths:
       - $ref: '#/components/parameters/x-gw-ims-org-id'
       - $ref: '#/components/parameters/x-sandbox-name'
       - $ref: '#/components/parameters/b2b-sandbox-id'
-      - $ref: '#/components/parameters/content-type'
       - name: schema.name
         in: query
         description: The XDM schema class for the entity.
@@ -1940,6 +1939,7 @@ paths:
       - name: entityId
         in: query
         description: The identity or entity ID to look up. If the value is not an XID, also provide `entityIdNS`.
+        required: true
         schema:
           type: string
         example: a5d83b78-7a45-43e2-9a09-664e8ecf603c
@@ -1969,19 +1969,33 @@ paths:
                 Opportunity:
                   $ref: '#/components/examples/B2BOpportunityLookup'
         "400":
-          $ref: '#/components/responses/B2BLookupValidationError'
+          description: Missing `schema.name` or `entityId`, or blank `entityId` or `entityIdNS` (`B2B_NAVIGATION_002`); unsupported `schema.name` (`B2B_NAVIGATION_010`); or invalid XID (`B2B_NAVIGATION_008`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupError'
+              example:
+                error-message: "Required request parameter 'entityId' for method parameter type String is not present"
+                error-code: B2B_NAVIGATION_002
         "401":
-          description: The request is not authorized.
+          $ref: '#/components/responses/B2BLookupAuthenticationError'
         "403":
-          description: Missing access permissions.
+          $ref: '#/components/responses/B2BLookupPermissionError'
         "404":
-          description: The requested resource could not be found.
+          description: No entity found, metadata lookup failed, or Snowflake returned a 4xx that the service maps to 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2BLookupError'
+              example:
+                error-message: The requested resource could not be found.
+                error-code: B2B_NAVIGATION_005
         "500":
           $ref: '#/components/responses/B2BLookupInternalError'
         "503":
-          description: The service is unavailable.
+          $ref: '#/components/responses/B2BLookupServiceUnavailable'
         "504":
-          description: Adobe I/O gateway timeout.
+          $ref: '#/components/responses/B2BLookupGatewayTimeout'
     post:
       tags:
       - B2B lookup
@@ -1989,7 +2003,7 @@ paths:
       description: |-
         Retrieve multiple Account or Opportunity identities in one request.
 
-        A `207` response contains mixed success and failure results. Correlate each result with the input using `requestedIdentity.entityId` and, when provided, `requestedIdentity.entityIdNS.code`. A failed identity can return `404` with error code `UPAPI-038022-404` alongside successfully retrieved entities.
+        A `207` response contains at least one per-item error with status `404` and error code `B2B_NAVIGATION_005`. Correlate each result with the input using `requestedIdentity.entityId` and, when provided, `requestedIdentity.entityIdNS.code`.
       operationId: retrieveMultipleB2BEntities
       parameters:
       - $ref: '#/components/parameters/authorization'
@@ -2043,7 +2057,7 @@ paths:
                   $ref: '#/components/examples/B2BOpportunityBatchLookup'
         "207":
           x-summary: "Partial failure"
-          description: Mixed success and failure results. Use `requestedIdentity` to correlate each result with the input. The example shows a response excerpt containing one successful Opportunity lookup and one per-identity 404 failure.
+          description: The response contains at least one per-item error with status `404` and error code `B2B_NAVIGATION_005`. Use `requestedIdentity` to correlate each result with the input. The example shows a response excerpt containing one successful Opportunity lookup and one per-identity 404 failure.
           content:
             application/json:
               schema:
@@ -2080,25 +2094,37 @@ paths:
                         entityId: a5d83b78-7a45-43e2-9a09-664e8ecf603c
                         entityIdNS:
                           code: b2b_opportunity
-                      type: https://ns.adobe.com/aep/errors/UPAPI-038022-404
+                      type: https://ns.adobe.com/aep/errors/B2B_NAVIGATION_005
                       title: The requested resource could not be found.
                       status: 404
                       statusCode: 404
-                      error-code: UPAPI-038022-404
+                      error-code: B2B_NAVIGATION_005
         "400":
           $ref: '#/components/responses/B2BLookupValidationError'
         "401":
-          description: The request is not authorized.
+          $ref: '#/components/responses/B2BLookupAuthenticationError'
         "403":
-          description: Missing access permissions.
+          $ref: '#/components/responses/B2BLookupPermissionError'
         "404":
-          description: The requested resource could not be found.
+          description: An empty batch result returns a problem body when no identities can be decoded or no rows are found. Metadata lookup failures or Snowflake 4xx responses can also return 404 with `B2B_NAVIGATION_005`.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/B2BLookupProblem'
+                - $ref: '#/components/schemas/B2BLookupError'
+              example:
+                type: https://ns.adobe.com/aep/errors/B2B_NAVIGATION_005
+                title: The requested resource could not be found.
+                status: 404
+                statusCode: 404
+                error-code: B2B_NAVIGATION_005
         "500":
           $ref: '#/components/responses/B2BLookupInternalError'
         "503":
-          description: The service is unavailable.
+          $ref: '#/components/responses/B2BLookupServiceUnavailable'
         "504":
-          description: Adobe I/O gateway timeout.
+          $ref: '#/components/responses/B2BLookupGatewayTimeout'
 components:
   examples:
     B2BAccountLookup:
@@ -2201,23 +2227,39 @@ components:
           lastModifiedAt: "2025-10-29T07:39:05Z"
   responses:
     B2BLookupValidationError:
-      description: Malformed request. Returns error code `B2B_NAVIGATION_VALIDATION_ERROR`.
+      description: Missing schema or identities, more than 100 identities, blank `entityId` or `entityIdNS.code`, or resolved identities that do not share a single non-null namespace (`B2B_NAVIGATION_002`). Unsupported `schema.name` returns `B2B_NAVIGATION_010`.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/B2BLookupError'
           example:
-            error-message: "page: Page is required"
-            error-code: B2B_NAVIGATION_VALIDATION_ERROR
+            error-message: "identities: must not be empty"
+            error-code: B2B_NAVIGATION_002
+    B2BLookupAuthenticationError:
+      description: The ABAC authorization call failed (`B2B_NAVIGATION_004`). Applies to user tokens only; service tokens skip ABAC.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
+    B2BLookupPermissionError:
+      description: The `VIEW_B2B_PROFILE` permission was not granted (`B2B_NAVIGATION_003`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/B2BLookupError'
     B2BLookupInternalError:
-      description: Internal service error. Returns error code `B2B_NAVIGATION_INTERNAL_ERROR`.
+      description: Internal service error. Returns `B2B_NAVIGATION_001` for a generic error or `B2B_NAVIGATION_006` when the tenant is not provisioned. Downstream 5xx responses handled by the service HTTP client are mapped to 500.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/B2BLookupError'
           example:
             error-message: There was an issue processing this request.
-            error-code: B2B_NAVIGATION_INTERNAL_ERROR
+            error-code: B2B_NAVIGATION_001
+    B2BLookupServiceUnavailable:
+      description: Gateway-level service unavailable. The response body is not defined by this contract.
+    B2BLookupGatewayTimeout:
+      description: Gateway-level timeout. The response body is not defined by this contract.
   schemas:
     B2BLookupRequest:
       type: object
@@ -2242,6 +2284,9 @@ components:
             type: string
         identities:
           type: array
+          description: Between 1 and 100 identities. Resolved identities must share a single non-null namespace.
+          minItems: 1
+          maxItems: 100
           items:
             $ref: '#/components/schemas/B2BLookupIdentity'
     B2BLookupIdentity:
@@ -2251,13 +2296,17 @@ components:
       properties:
         entityId:
           type: string
+          minLength: 1
           description: The identity or entity ID. If the value is an XID, pass only `entityId`.
         entityIdNS:
           type: object
           description: The identity namespace. Required when `entityId` is not an XID.
+          required:
+          - code
           properties:
             code:
               type: string
+              minLength: 1
               example: b2b_account
     B2BLookupResponse:
       type: object
@@ -2311,10 +2360,15 @@ components:
           type: string
           description: Last modified timestamp. The new API does not return `identityGraphLastModifiedAt`.
     B2BLookupIdentityError:
+      allOf:
+      - $ref: '#/components/schemas/B2BLookupProblem'
+      - type: object
+        properties:
+          requestedIdentity:
+            $ref: '#/components/schemas/B2BLookupIdentity'
+    B2BLookupProblem:
       type: object
       properties:
-        requestedIdentity:
-          $ref: '#/components/schemas/B2BLookupIdentity'
         type:
           type: string
         title:
@@ -2325,14 +2379,25 @@ components:
           type: integer
         error-code:
           type: string
-          example: UPAPI-038022-404
+          example: B2B_NAVIGATION_005
     B2BLookupError:
       type: object
+      description: Handled service errors generally use this format. Gateway and framework errors may use a different format.
       properties:
         error-message:
           type: string
         error-code:
           type: string
+          description: |-
+            Lookup error codes and default messages:
+            - `B2B_NAVIGATION_001`: There was an issue processing this request.
+            - `B2B_NAVIGATION_002`: Request validation failed.
+            - `B2B_NAVIGATION_003`: User is not authorized to access this resource.
+            - `B2B_NAVIGATION_004`: Authentication failed.
+            - `B2B_NAVIGATION_005`: The requested resource could not be found.
+            - `B2B_NAVIGATION_006`: Provisioning resource details are missing or the tenant is not properly provisioned.
+            - `B2B_NAVIGATION_008`: Invalid Id.
+            - `B2B_NAVIGATION_010`: Unsupported schema type.
     listComputedAttributes:
       type: object
       properties:
