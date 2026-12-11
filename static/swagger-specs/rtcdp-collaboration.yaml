@@ -343,6 +343,9 @@ paths:
                 imsOrg: string
                 createdAt: 0
                 updatedAt: 0
+        "404":
+          x-summary: Parent collaborator not found
+          description: Parent collaborator not found.
 
   /collaborators/{collaboratorId}/audiences:
     parameters:
@@ -560,13 +563,14 @@ paths:
                 matchKeys:
                   - MERKURY_ID
               expression:
-                operation: string
+                operation: INTERSECT
                 operands:
-                  - string
-                value:
-                  collaboratorId: string
-                  entityId: string
-                  entityType: AUDIENCE
+                  - value:
+                      entityId: aud_loyalty
+                      entityType: AUDIENCE
+                  - value:
+                      entityId: aud_clickers
+                      entityType: AUDIENCE
       responses:
         "200":
           x-summary: Expression evaluated
@@ -611,13 +615,14 @@ paths:
                 matchKeys:
                   - MERKURY_ID
               expression:
-                operation: string
+                operation: INTERSECT
                 operands:
-                  - string
-                value:
-                  collaboratorId: string
-                  entityId: string
-                  entityType: AUDIENCE
+                  - value:
+                      entityId: aud_loyalty
+                      entityType: AUDIENCE
+                  - value:
+                      entityId: aud_clickers
+                      entityType: AUDIENCE
       responses:
         "201":
           x-summary: Composed audience created
@@ -718,15 +723,12 @@ paths:
       description: Updates one or more existing grants of the collaborator as described in the request body, and returns the updated grants.
       operationId: patchGrants
       requestBody:
-        description: The grants to update.
+        description: The patch instructions to apply to the grants.
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/GrantPatchRequest"
-            example:
-              - op: add
-                value: {}
       responses:
         "200":
           x-summary: Grants updated
@@ -1079,6 +1081,7 @@ components:
       description: The number of records to request (1 to 100, default 20).
       schema:
         type: integer
+        format: int32
         minimum: 1
         maximum: 100
         default: 20
@@ -1158,6 +1161,62 @@ components:
             invokingServiceId: N/A
             unixTimeStampMs: 1787075028920
   schemas:
+    MatchKey:
+      type: string
+      enum:
+        - MERKURY_ID
+        - LIVERAMP_ID
+        - UID2
+        - BLOCKGRAPH
+        - MAID
+        - GAID
+        - IDFA
+        - CRM_ID
+        - LOYALTY_ID
+        - HASHED_IPV4_SHA_256
+        - HASHED_IPV6_SHA_256
+        - HASHED_EMAIL_SHA_256
+        - HASHED_PHONE_SHA_256
+        - ECID
+        - IPV4
+        - IPV6
+        - ADFIXUS_ID
+        - DEMDEX_ID
+        - CORE_ID
+    EntityStatus:
+      type: string
+      enum:
+        - DRAFT
+        - ACTIVE
+        - ACTIVE_DRAFT
+        - ACTIVE_PENDING
+        - PENDING
+        - ACCEPTED
+        - REJECTED
+        - PAUSED
+        - PAUSING
+        - PAUSE_FAILED
+        - ARCHIVED
+        - ARCHIVING
+        - ARCHIVING_FAILED
+        - DELETED
+        - DELETING
+        - DELETION_FAILED
+        - SUCCESS
+        - FAILED
+        - PARTIAL_SUCCESS
+        - PROCESSING
+        - EXPIRED
+        - ERROR
+    EntityType:
+      type: string
+      enum:
+        - AUDIENCE
+        - AUDIENCE_METADATA
+        - CAMPAIGN_METADATA
+        - IMPRESSIONS
+        - CONVERSION_EVENT
+        - CONVERSION_METADATA
     CreateCollaboratorRequest:
       type: object
       properties:
@@ -1171,8 +1230,7 @@ components:
           type: string
           description: A description of the collaborator.
         status:
-          type: string
-          description: The collaborator's status.
+          $ref: "#/components/schemas/EntityStatus"
         imsOrg:
           type: string
           description: The collaborator's IMS organization ID.
@@ -1194,14 +1252,37 @@ components:
           type: string
           description: The collaborator type.
           example: PUBLISHER
+          enum:
+            - ADVERTISER
+            - PUBLISHER
+            - ID_PARTNER
+            - DATA_PARTNER
+            - AGENCY
+            - PLATFORM
         region:
           type: string
           description: The collaborator's region.
+          enum:
+            - US
+            - EMEA
+            - APAC
+        homeRegion:
+          type: string
+          enum:
+            - US
+            - EMEA
+            - APAC
         useCases:
           type: array
           description: The collaboration use cases.
           items:
             type: string
+            enum:
+              - AUDIENCE_INSIGHTS
+              - AUDIENCE_SHARING
+              - AUDIENCE_ACTIVATION
+              - AUDIENCE_EXPANSION
+              - MEASUREMENT
           example:
             - AUDIENCE_INSIGHTS
             - AUDIENCE_SHARING
@@ -1210,16 +1291,41 @@ components:
         industry:
           type: string
           description: The collaborator's industry.
+          enum:
+            - CTV
+            - RMN
+            - AUDIO
+            - SOCIAL
+            - COMMERCE_MEDIA
+            - DIGITAL_MEDIA
+            - OTHER
+            - TECHNOLOGY
+            - MEDIA_AND_ENTERTAINMENT
+            - TRAVEL
+            - TELECOMMUNICATIONS
+            - AUTOMOTIVE
+            - PHARMACEUTICALS
+            - HEALTHCARE
+            - FINANCIAL_SERVICES
+            - CONSUMER_PACKAGED_GOODS
+            - RETAIL
+            - COMMUNICATIONS
+            - CREATIVE
+            - INFORMATION_SERVICES
+            - MARKETING
+            - STRATEGY
+            - COMMERCE
+            - MEDIA
         matchKeys:
           type: array
           deprecated: true
           items:
-            type: string
+            $ref: "#/components/schemas/MatchKey"
         matchKeySettings:
           type: array
           description: Match key settings for the collaborator.
           items:
-            $ref: "#/components/schemas/MatchKeySetting"
+            $ref: "#/components/schemas/CollaboratorMatchKeySetting"
         logoImage:
           type: string
         headerImage:
@@ -1240,14 +1346,24 @@ components:
           properties:
             type:
               type: string
+              enum:
+                - AMAZON_MARKETING_CLOUD
+                - THE_TRADE_DESK
         campaignMetadata:
           type: object
           additionalProperties: true
         visibility:
           type: string
+          enum:
+            - PUBLIC
+            - PRIVATE
         hasBetaBadge:
           type: boolean
         isComingSoon:
+          type: boolean
+        isProxy:
+          type: boolean
+        isProvisioned:
           type: boolean
         inheritedFrom:
           type: object
@@ -1260,6 +1376,24 @@ components:
           type: array
           items:
             type: object
+            properties:
+              connectionId:
+                type: string
+              destinationDataConnectionId:
+                type: string
+              updatedAtEpochMillis:
+                type: integer
+                format: int64
+    CollaboratorMatchKeySetting:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/MatchKey"
+        minimumCount:
+          type: integer
+          format: int32
+        settings:
+          type: object
     MatchKeySetting:
       type: object
       properties:
@@ -1269,6 +1403,7 @@ components:
           example: HASHED_EMAIL_SHA_256
         minimumCount:
           type: integer
+          format: int32
           description: The minimum count configured for the match key.
           example: 10000
         settings:
@@ -1397,6 +1532,7 @@ components:
           description: The cursor for the previous page.
         limit:
           type: integer
+          format: int32
           description: The page size.
       example:
         items:
@@ -1503,6 +1639,7 @@ components:
           description: The cursor for the previous page.
         limit:
           type: integer
+          format: int32
           description: The page size.
       example:
         items:
@@ -1553,22 +1690,14 @@ components:
         collaboratorId:
           type: string
           description: The audience owner's collaborator ID.
-        audienceId:
+        entityId:
           type: string
           description: The audience's unique identifier.
-    AudienceExpressionLeaf:
-      type: object
-      required:
-        - value
-      properties:
-        value:
-          $ref: "#/components/schemas/AudienceReference"
+        entityType:
+          $ref: "#/components/schemas/EntityType"
     SetExpression:
       type: object
-      description: A set-algebra operation over audience leaves or nested expressions. Maximum depth is 32.
-      required:
-        - operation
-        - operands
+      description: An expression node containing a set-algebra operation and operands, or a leaf value that identifies an entity.
       properties:
         operation:
           type: string
@@ -1578,16 +1707,18 @@ components:
           type: array
           description: Audience leaves or nested set-algebra expressions.
           items:
-            oneOf:
-              - $ref: "#/components/schemas/AudienceExpressionLeaf"
-              - $ref: "#/components/schemas/SetExpression"
+            $ref: "#/components/schemas/SetExpression"
+        value:
+          $ref: "#/components/schemas/AudienceReference"
       example:
         operation: INTERSECT
         operands:
           - value:
-              audienceId: aud_loyalty
+              entityId: aud_loyalty
+              entityType: AUDIENCE
           - value:
-              audienceId: aud_clickers
+              entityId: aud_clickers
+              entityType: AUDIENCE
     MatchKeyFilters:
       type: object
       properties:
@@ -1595,7 +1726,7 @@ components:
           type: array
           description: The match keys used to evaluate or materialize the expression.
           items:
-            type: string
+            $ref: "#/components/schemas/MatchKey"
           example:
             - HASHED_EMAIL_SHA_256
     EvaluateAudiencesRequest:
@@ -1613,15 +1744,16 @@ components:
           operation: INTERSECT
           operands:
             - value:
-                audienceId: aud_loyalty
+                entityId: aud_loyalty
+                entityType: AUDIENCE
             - value:
-                audienceId: aud_clickers
+                entityId: aud_clickers
+                entityType: AUDIENCE
     EvaluationResult:
       type: object
       properties:
         matchKey:
-          type: string
-          description: The match key for this result.
+          $ref: "#/components/schemas/MatchKey"
         recordCount:
           type: integer
           format: int64
@@ -1632,7 +1764,7 @@ components:
       example:
         matchKey: HASHED_EMAIL_SHA_256
         recordCount: 1000
-        expression: '{"operation":"INTERSECT","operands":[{"value":{"collaboratorId":"col_nike","audienceId":"aud_loyalty"}},{"value":{"collaboratorId":"col_nike","audienceId":"aud_clickers"}}]}'
+        expression: '{"operation":"INTERSECT","operands":[{"value":{"collaboratorId":"col_nike","entityId":"aud_loyalty","entityType":"AUDIENCE"}},{"value":{"collaboratorId":"col_nike","entityId":"aud_clickers","entityType":"AUDIENCE"}}]}'
     CreateCompositionRequest:
       allOf:
         - $ref: "#/components/schemas/EvaluateAudiencesRequest"
@@ -1657,9 +1789,11 @@ components:
           operation: INTERSECT
           operands:
             - value:
-                audienceId: aud_loyalty
+                entityId: aud_loyalty
+                entityType: AUDIENCE
             - value:
-                audienceId: aud_clickers
+                entityId: aud_clickers
+                entityType: AUDIENCE
     ComposedAudience:
       type: object
       description: A DataEntityDTO representing the created audience.
@@ -1671,7 +1805,7 @@ components:
         description:
           type: string
         status:
-          type: string
+          $ref: "#/components/schemas/EntityStatus"
         imsOrg:
           type: string
         createdAtEpochMillis:
@@ -1691,7 +1825,7 @@ components:
         collaboratorId:
           type: string
         entityType:
-          type: string
+          $ref: "#/components/schemas/EntityType"
         dataconnectionId:
           type: string
         properties:
@@ -1701,12 +1835,40 @@ components:
         executionStats:
           type: object
           description: Execution statistics for the audience.
-          additionalProperties: true
+          properties:
+            status:
+              type: string
+              enum:
+                - SUCCEEDED
+                - FAILED
+                - TIMEOUT
+                - SCHEDULED
+                - RUNNING
+            message:
+              type: string
+            processedAtEpochMillis:
+              type: integer
+              format: int64
+            metrics:
+              type: array
+              items:
+                type: object
+                properties:
+                  matchKey:
+                    $ref: "#/components/schemas/MatchKey"
+                  identityCount:
+                    type: integer
+                    format: int64
+            system:
+              type: object
+              additionalProperties: true
+            outputPath:
+              type: string
       example:
         id: 6a92271cf779b04f7e2a702a
         name: Loyal Clickers
         description: Loyalty holders who also clicked recent ads.
-        status: QUEUED
+        status: DRAFT
         entityType: AUDIENCE
         collaboratorId: col_nike
         imsOrg: 1234567890ABCDEF12345678@AdobeOrg
@@ -1861,6 +2023,7 @@ components:
           description: The cursor for the previous page.
         limit:
           type: integer
+          format: int32
           description: The page size.
       example:
         items:
@@ -1881,29 +2044,28 @@ components:
         previous: null
         limit: 20
     GrantPatchRequest:
-      type: object
-      properties:
-        grants:
-          type: array
-          items:
-            $ref: "#/components/schemas/GrantPatchItem"
-      example:
-        grants:
-          - grantId: grant_12345
-            expiresAt: 1790000000000
+      type: array
+      items:
+        $ref: "#/components/schemas/GrantPatchItem"
     GrantPatchItem:
       type: object
+      required:
+        - op
+        - path
       properties:
-        grantId:
+        op:
           type: string
-        expiresAt:
-          type: integer
-          format: int64
-        status:
-          type: string
-          description: Only `REVOKED` is currently supported.
+          description: The operation to perform.
           enum:
-            - REVOKED
+            - add
+            - replace
+            - remove
+        path:
+          type: string
+          description: The attribute path where the operation will be applied. It must start with an allowed path prefix or match a supported path pattern.
+        value:
+          type: object
+          description: The new or updated value. Not required for the remove operation. Its schema depends on the specified path.
     ActivationSchedule:
       type: object
       description: The activation schedule.
@@ -1954,7 +2116,7 @@ components:
           minItems: 1
           description: At least one match key supported by the destination and audiences.
           items:
-            type: string
+            $ref: "#/components/schemas/MatchKey"
         schedule:
           $ref: "#/components/schemas/ActivationSchedule"
       example:
@@ -1976,14 +2138,7 @@ components:
           type: string
           description: The activation's unique identifier.
         status:
-          type: string
-          description: The activation record's status, not the result of an individual export run.
-          enum:
-            - ACTIVE
-            - FAILED
-            - EXPIRED
-            - ARCHIVED
-            - DELETED
+          $ref: "#/components/schemas/EntityStatus"
         destinationDataConnectionId:
           type: string
           description: The destination data connection's unique identifier.
@@ -1996,7 +2151,7 @@ components:
           type: array
           description: The match keys used by the activation.
           items:
-            type: string
+            $ref: "#/components/schemas/MatchKey"
         fieldMappings:
           type: array
           description: Field mappings used to export audience data.
@@ -2052,6 +2207,7 @@ components:
           nullable: true
         limit:
           type: integer
+          format: int32
       example:
         items:
           - activationId: 6758a9a4aaf36004110fd5f5
@@ -2075,16 +2231,44 @@ components:
           type: boolean
         sourceType:
           type: string
+          enum:
+            - AEP_NAMESPACE
+            - EXPERIENCE_EVENT_ATTRIBUTE
+            - PROFILE_ATTRIBUTE
+            - MATCH_KEY
         sourceDataType:
           type: string
+          enum:
+            - string
+            - integer
+            - number
+            - array
+            - boolean
         transformation:
           type: object
-          additionalProperties: true
+          properties:
+            functions:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    enum:
+                      - SHA_256
+                      - MD5
+                      - ECID_TO_DEMDEX
         relationships:
           type: array
           items:
             type: object
-            additionalProperties: true
+            properties:
+              type:
+                type: string
+                enum:
+                  - ACTIVATION_MAPPING
+              target:
+                type: string
     Error:
       type: object
       description: The error response details.
