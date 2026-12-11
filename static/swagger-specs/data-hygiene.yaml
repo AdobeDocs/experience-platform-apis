@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Data Hygiene API
   description: >
-    Use the Data Hygiene REST API to schedule expiration dates for datasets or delete stored customer personal data in Experience Platform.
+    Use the Data Hygiene REST API to schedule dataset expirations, delete stored customer personal data, or find deletion work orders by identity in Experience Platform.
 
     - **Related documentation**:
       - [Advanced Data Lifecycle Management overview](https://experienceleague.adobe.com/en/docs/experience-platform/data-lifecycle/home)
@@ -59,6 +59,7 @@ tags:
     description: >
       Use the `/workorder` endpoint in the Data Hygiene API to programmatically manage record delete requests in Adobe 
       Experience Platform. Specify primary identities to target and remove the relevant records.
+      Use the read-only `/workorder/search` operation to find work orders that targeted a known identity.
   
 paths:
   /quota:
@@ -766,6 +767,115 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse500'
+
+  # PLACEHOLDER (PLAT-319093), Question 1: Draft based on commit d0287394, inspected November 6, 2026.
+  # Confirm RCP completion, January release authorization, deployment, and eligible environments before publishing.
+  /workorder/search:
+    post:
+      summary: Search work orders by identity
+      description: |
+        Finds deletion work orders that targeted one namespace-qualified identity within the organization
+        and sandbox specified in the request headers. Results are not limited to completed work orders.
+        This POST operation is read-only. It does not create, submit, retry, or cancel a deletion request.
+        Identity values are sent in the request body rather than the URL.
+
+        All requests require valid authentication. Requests with user context require read permission
+        in the target sandbox. Authentication does not expand the search to other organizations or sandboxes.
+        Custom namespaces must be discoverable in the target context.
+
+        Namespace-code lookup is case-insensitive. Supply the code without surrounding whitespace.
+        Identity values are trimmed. Values in `Email`, `Email_LC_SHA256`, and `Phone_SHA256` are
+        case-insensitive; values in other namespaces, including custom namespaces, retain case.
+        Submit the original identity value for its namespace, without an additional search-specific hash.
+
+        The endpoint returns at most 100 work orders, ordered by `createdAt`, most recent first.
+        There is no pagination or continuation token. For example, `total: 140` with `count: 100`
+        indicates additional indexed matches, not a way to retrieve the remaining 40 matches.
+        Do not copy metadata search, filtering, sorting, or pagination parameters from `GET /workorder`.
+
+        The search index updates asynchronously, so recently created work orders might not appear immediately.
+        An empty result does not prove that no historical deletion request exists.
+        A match means that a work order targeted the identity, not that the individual identity was
+        successfully deleted from every downstream service. The response does not offer identity export.
+
+        See the [work order guide](https://experienceleague.adobe.com/en/docs/experience-platform/data-lifecycle/api/workorder)
+        for related operations and examples.
+      operationId: searchWorkOrdersByIdentity
+      tags:
+        - Record Delete (Work order)
+      # PLACEHOLDER (PLAT-319093), Question 2: Confirm the public base URL and release-state access restrictions.
+      # Scope the gateway prefix to this operation so existing operations keep their current server configuration.
+      servers:
+        - url: https://platform.adobe.io/data/core/hygiene
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+        - $ref: '#/components/parameters/XApiKey'
+        - $ref: '#/components/parameters/XImsOrgId'
+        - $ref: '#/components/parameters/XSandboxName'
+        - $ref: '#/components/parameters/ContentType'
+        - $ref: '#/components/parameters/XRequestId'
+      # PLACEHOLDER (PLAT-319093), Questions 2 and 7: Confirm entitlement, the exact read-permission label,
+      # and approved public authentication guidance. Do not copy internal service-token instructions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchWorkorderRequest'
+            examples:
+              email:
+                summary: Search for work orders targeting an email identity
+                value:
+                  namespace: Email
+                  id: person@example.com
+              customNamespace:
+                summary: Search using a custom namespace available in the target context
+                value:
+                  namespace: UMID
+                  id: customer-123
+      responses:
+        '200':
+          x-summary: Success
+          description: A valid search returns matching work orders or an empty result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchWorkorderResponse'
+              examples:
+                matching:
+                  summary: Abridged response with one matching work order
+                  value:
+                    results:
+                      - workorderId: example-workorder-id
+                        status: completed
+                        createdAt: '2026-11-01T10:00:00Z'
+                        updatedAt: '2026-11-01T10:30:00Z'
+                        operationCount: 1
+                    total: 1
+                    count: 1
+                noMatches:
+                  summary: Valid search with no indexed matches
+                  value:
+                    results: []
+                    total: 0
+                    count: 0
+        '400':
+          x-summary: Bad Request
+          description: |
+            The request contains malformed JSON, incompatible field types, missing or blank `namespace`
+            or `id`, an unknown namespace, or a missing or empty `x-sandbox-name` header.
+        '401':
+          x-summary: Unauthorized
+          description: Authentication credentials are missing or invalid.
+        # PLACEHOLDER (PLAT-319093), Question 3: Confirm whether insufficient read permission returns 401 or 403.
+        # PLACEHOLDER (PLAT-319093), Question 7: Capture sanitized error bodies and external codes before adding schemas.
+        '500':
+          x-summary: Internal server error
+          description: |
+            A server-side lookup or search-index failure prevented the search from completing.
+            Treat this as a failed search, not a successful result with no matches.
+      # PLACEHOLDER (PLAT-319093), Question 6: Confirm approved indexing-latency, historical-coverage,
+      # and identity-index retention guidance. Deletion-processing SLAs do not establish search-index timing.
 
   /workorder/{WORKORDER_ID}:
     get:
@@ -1856,6 +1966,59 @@ components:
           type: string
           description: A description of the work order request.
           example: Schedule deletion for Acme loyalty program dataset
+    SearchWorkorderRequest:
+      type: object
+      required:
+        - namespace
+        - id
+      properties:
+        namespace:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: |
+            A non-blank identity namespace code, not its display name or numeric ID.
+            Lookup is case-insensitive. Supply the code without surrounding whitespace.
+          example: Email
+        id:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: |
+            The non-blank identity value originally submitted for deletion.
+            Leading and trailing whitespace is trimmed before matching.
+          example: person@example.com
+    SearchWorkorderResponse:
+      type: object
+      description: |
+        Search results for one organization, sandbox, and namespace-qualified identity.
+        Work order objects use the shared schema. Pagination links from the list operation do not apply.
+      required:
+        - results
+        - total
+        - count
+      properties:
+        results:
+          type: array
+          maxItems: 100
+          description: |
+            Matching work orders ordered by createdAt, most recent first.
+            A match is not proof of successful deletion of an individual identity.
+          items:
+            $ref: '#/components/schemas/Workorder'
+        total:
+          type: integer
+          minimum: 0
+          description: |
+            Number of distinct matching work orders found by the scoped index query before the cap.
+            This value can exceed count, but there is no pagination or continuation token.
+          example: 1
+        count:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Number of work order objects actually returned.
+          example: 1
     WorkorderListResponse:
       type: object
       properties:
